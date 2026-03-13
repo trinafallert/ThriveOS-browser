@@ -1,0 +1,143 @@
+name: Build ThriveOS Browser
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:  # allows manual trigger from GitHub UI
+
+jobs:
+  build-macos:
+    name: Build macOS (.dmg)
+    runs-on: macos-latest
+    timeout-minutes: 480  # 8 hours
+
+    steps:
+      - name: Checkout ThriveOS Browser
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Python dependencies
+        run: |
+          cd packages/browseros
+          pip install uv
+          uv sync
+
+      - name: Install depot_tools
+        run: |
+          git clone --depth=1 https://chromium.googlesource.com/chromium/tools/depot_tools.git $HOME/depot_tools
+          echo "$HOME/depot_tools" >> $GITHUB_PATH
+
+      - name: Fetch Chromium source
+        run: |
+          cd packages/browseros
+          python build/browseros.py setup
+
+      - name: Apply ThriveOS patches
+        run: |
+          cd packages/browseros
+          python build/browseros.py apply
+
+      - name: Build ThriveOS Browser
+        run: |
+          cd packages/browseros
+          python build/browseros.py compile --release
+
+      - name: Package as .dmg
+        run: |
+          cd packages/browseros
+          python build/browseros.py package --release
+
+      - name: Find DMG
+        id: find_dmg
+        run: |
+          DMG_PATH=$(find packages/browseros -name "*.dmg" | head -1)
+          echo "dmg_path=$DMG_PATH" >> $GITHUB_OUTPUT
+          echo "Found: $DMG_PATH"
+
+      - name: Upload DMG as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ThriveOS-Browser-macOS
+          path: ${{ steps.find_dmg.outputs.dmg_path }}
+          retention-days: 90
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ThriveOS Browser ${{ github.ref_name }}
+          body: |
+            ## ThriveOS Browser ${{ github.ref_name }}
+
+            Your AI Concierge Browser — Life OS + BizBox AI built in.
+
+            ### Download
+            - **macOS**: Download `ThriveOS-Browser.dmg` below
+
+            ### What's New
+            - ThriveOS branding with teal color scheme
+            - BizBox AI Concierge sidebar
+            - Life OS integration
+          files: ${{ steps.find_dmg.outputs.dmg_path }}
+          draft: false
+          prerelease: false
+
+  build-windows:
+    name: Build Windows (.exe)
+    runs-on: windows-latest
+    timeout-minutes: 480
+    if: startsWith(github.ref, 'refs/tags/')  # only on releases
+
+    steps:
+      - name: Checkout ThriveOS Browser
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Python dependencies
+        run: |
+          cd packages/browseros
+          pip install uv
+          uv sync
+
+      - name: Install depot_tools
+        run: |
+          git clone --depth=1 https://chromium.googlesource.com/chromium/tools/depot_tools.git $env:USERPROFILE\depot_tools
+          echo "$env:USERPROFILE\depot_tools" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Fetch Chromium source
+        run: |
+          cd packages/browseros
+          python build/browseros.py setup
+
+      - name: Apply ThriveOS patches
+        run: |
+          cd packages/browseros
+          python build/browseros.py apply
+
+      - name: Build ThriveOS Browser
+        run: |
+          cd packages/browseros
+          python build/browseros.py compile --release
+
+      - name: Package installer
+        run: |
+          cd packages/browseros
+          python build/browseros.py package --release
+
+      - name: Upload Windows installer
+        uses: softprops/action-gh-release@v2
+        with:
+          files: packages/browseros/build/out/*.exe
